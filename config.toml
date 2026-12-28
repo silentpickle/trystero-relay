@@ -1,0 +1,14 @@
+# Settings only. No secrets: those live in secrets.env.
+# How the relay itself behaves is in strfry.conf and gate/haproxy.cfg, the only formats strfry and HAProxy read.
+# config.local.toml, which git ignores, overrides anything here. It says which machine is yours.
+
+[deploy]
+host = ""                             # user@machine, for ssh; set it in config.local.toml
+folder = "/srv/trystero"              # where the project lives on that machine
+relay_port = 7777                     # both answer on the machine's own 127.0.0.1 only
+stats_port = 7778
+hostname = "relay.footgun.games"      # the public address, through Cloudflare
+neighbour_health = ""                 # an address on the machine that must still answer after a deploy; empty: none
+
+[secrets]
+tunnel_token = "TUNNEL_TOKEN  # this relay's own Cloudflare Tunnel; in secrets.env on the server"

@@ -1,0 +1,68 @@
+[project]
+name = "trystero-relay"
+version = "0.1.0"
+description = "A Nostr relay image that carries only Trystero's handshakes."
+# The image's own Python (Alpine 3.18) runs policy/.
+requires-python = ">=3.11"
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "D203",   # conflicts with D211
+    "D213",   # conflicts with D212
+    "COM812", # conflicts with the formatter
+    "ISC001", # conflicts with the formatter
+    "CPY001", # no copyright headers in this repo
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.per-file-ignores]
+"policy/*.py" = [
+    "INP001", # run by path, not imported
+    "T201",   # printing is how it answers strfry
+]
+"stats/*.py" = [
+    "INP001", # run by path, not imported
+    "T201",   # printing is how a container logs
+    "S310",   # one fixed http://127.0.0.1 address
+    "N802",   # do_GET is http.server's name
+]
+"scripts/*.py" = [
+    "INP001", # run by path, not imported
+    "T201",   # printing is what they do
+]
+"tests/**" = [
+    "INP001", # collected by pytest, not imported
+    "S101",   # pytest uses bare assert
+    "S603",   # runs our own plugin with this interpreter
+    "D103",   # test names are the documentation
+]
+
+[tool.mypy]
+strict = true
+files = ["policy", "scripts", "stats", "tests"]
+mypy_path = "stats"
+
+[tool.vulture]
+paths = ["policy", "scripts", "stats", "tests"]
+ignore_names = ["do_GET", "log_request", "row_factory", "code", "size"] # called or read by the standard library
+min_confidence = 60
+
+[dependency-groups]
+dev = [
+    "mypy>=2.5.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+    "vulture>=2.16",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["stats"]

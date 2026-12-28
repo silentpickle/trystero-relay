@@ -1,0 +1,85 @@
+# The relay on one server: docker compose up -d --build
+# It answers on this machine alone. The tunnel, or whatever else ends TLS, stands in front of it.
+# The three containers together may use at most 2 CPUs, and give way first when the machine is busy.
+
+name: trystero-relay
+
+x-hardened: &hardened
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  cpu_shares: 256 # Docker's default is 1024
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  # Everything from outside comes through here.
+  gate:
+    <<: *hardened
+    image: haproxy:3.2-alpine
+    depends_on:
+      relay: { condition: service_healthy }
+    ports:
+      - "127.0.0.1:${RELAY_PORT:-7777}:7777"
+    volumes:
+      - ./gate/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7777/"]
+      start_period: 15s
+      start_interval: 1s
+    cpus: 0.3
+    mem_limit: 128m
+
+  relay:
+    <<: *hardened
+    build: .
+    image: trystero-relay
+    entrypoint: ["/sbin/tini", "-g", "--", "/app/stats/with_stats.sh"]
+    command: []
+    ports:
+      # The stats page without the gate, for this machine.
+      - "127.0.0.1:${STATS_PORT:-7778}:7778"
+    volumes:
+      # After editing strfry.conf: docker compose restart
+      - ./strfry.conf:/etc/strfry.conf:ro
+      - stats:/stats
+    # Everything it stores expires within minutes, so it lives in memory.
+    tmpfs:
+      - /data:size=256m,uid=10001,gid=10001
+    cpus: 1.3
+    mem_limit: 512m
+    pids_limit: 128
+
+  # Off until secrets.env holds TUNNEL_TOKEN; scripts/deploy.sh turns it on.
+  tunnel:
+    <<: *hardened
+    image: cloudflare/cloudflared:latest
+    profiles: [public]
+    depends_on: [gate]
+    command: ["tunnel", "--no-autoupdate", "run"]
+    env_file: [{ path: ./secrets.env, required: false }]
+    environment:
+      # Where the tunnel leads, unless Cloudflare's dashboard says otherwise.
+      TUNNEL_URL: http://gate:7777
+    cpus: 0.4
+    mem_limit: 128m
+
+  # Real Trystero peers meet through the relay: docker compose run --rm --build selftest
+  selftest:
+    build: { context: ., dockerfile: e2e/Dockerfile }
+    image: trystero-relay-selftest
+    profiles: [selftest]
+    depends_on:
+      gate: { condition: service_healthy }
+    environment:
+      RELAY_URL: ${RELAY_URL:-ws://gate:7777}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    cpus: 1
+    mem_limit: 512m
+
+volumes:
+  stats:

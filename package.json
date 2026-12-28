@@ -1,0 +1,25 @@
+{
+  "name": "trystero-relay",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test e2e/relay.test.ts",
+    "check": "tsc && eslint . && prettier --check e2e stats *.js *.json && knip"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/d3": "7.4.3",
+    "@types/node": "26.6.12",
+    "eslint": "10.17.0",
+    "knip": "6.59.0",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0"
+  },
+  "dependencies": {
+    "@noble/secp256k1": "3.3.0",
+    "trystero": "0.27.0",
+    "trystero-026": "npm:trystero@0.26.0",
+    "werift": "0.29.4"
+  }
+}

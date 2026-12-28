@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Trystero relay</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --ink: light-dark(#1a1a1a, #ececec);
+        --muted: light-dark(#5c5c5c, #a3a3a3);
+        --rule: light-dark(#d9d9d9, #3a3a3a);
+        --line: light-dark(#0072b2, #56b4e9);
+        --paper: light-dark(#fff, #161616);
+      }
+      body {
+        margin: 0 auto;
+        max-width: 1100px;
+        padding: 24px;
+        font:
+          15px/1.45 system-ui,
+          sans-serif;
+        color: var(--ink);
+        background: var(--paper);
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 24px;
+        align-items: baseline;
+        justify-content: space-between;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 0;
+      }
+      p {
+        margin: 0;
+        color: var(--muted);
+      }
+      dl {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+        gap: 16px;
+        margin: 24px 0 32px;
+      }
+      dt {
+        color: var(--muted);
+      }
+      dd {
+        margin: 0;
+        font-size: 26px;
+        font-variant-numeric: tabular-nums;
+      }
+      main {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
+        gap: 32px;
+      }
+      svg {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .axis text {
+        font-size: 12px;
+        fill: var(--muted);
+      }
+      .axis path,
+      .axis line {
+        stroke: var(--rule);
+      }
+    </style>
+    <script
+      src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"
+      integrity="sha384-CjloA8y00+1SDAUkjs099PVfnY2KmDC2BZnws9kh8D/lX1s46w6EPhpXdqMfjK6i"
+      crossorigin="anonymous"
+      defer
+    ></script>
+    <script src="page.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <h1>Trystero relay</h1>
+      <label>
+        Show
+        <select id="hours">
+          <option value="24">last 24 hours</option>
+          <option value="168">last 7 days</option>
+          <option value="720">last 30 days</option>
+          <option value="2160">last 90 days</option>
+        </select>
+      </label>
+    </header>
+    <p id="status" role="status">Loading</p>
+    <dl id="tiles"></dl>
+    <main id="charts"></main>
+  </body>
+</html>

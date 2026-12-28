@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Reports static analysis failures and always lets the commit through. CI is where a failure counts.
+set -uo pipefail
+if ! "$(git rev-parse --show-toplevel)/scripts/check.sh"; then
+    echo "pre-commit: checks FAILED (commit allowed; CI will fail until fixed)" >&2
+fi
+exit 0

@@ -60,5 +60,5 @@ strfry also serves its raw totals at `/metrics` on the relay's own port. The gat
 ## Two CPUs at most
 
 The server it was made for has other things to do, some of them important. The relay may use 1.3 CPUs with its stats
-helper, the tunnel 0.4 and the gate 0.3. Each also has a quarter of Docker's default CPU weight, so when the machine is
-full the other projects go first.
+helper, the tunnel 0.4 and the gate 0.3. Each also has about a third of Docker's default CPU weight, so when the machine
+is full the other projects go first.

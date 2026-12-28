@@ -78,6 +78,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     init: true
+    cpu_shares: 256
     cpus: 1
     mem_limit: 512m
 

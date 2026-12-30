@@ -25,15 +25,32 @@ STATS_PORT = 7778
 METRICS_URL = f"http://127.0.0.1:{RELAY_PORT}/metrics"
 METRICS_TIMEOUT_S = 10
 SAMPLE_SECONDS = 60
+STARTUP_RETRY_SECONDS = 1
+LONGEST_STEP_SECONDS = 2 * SAMPLE_SECONDS  # between two readings; longer means one was missed
 KEEP_SECONDS = 90 * 24 * 3600
 DATABASE = Path("/stats/stats.db")
 PAGE_FOLDER = Path(__file__).parent
-PAGES = {"/": ("page.html", "text/html"), "/page.js": ("page.js", "text/javascript")}
+FRESH = "no-store"
+FOR_A_YEAR = "max-age=31536000, immutable"  # its version is in its name
+D3 = "vendor/d3-7.9.0.min.js"
+PAGES = {
+    "/": ("page.html", "text/html", FRESH),
+    "/page.js": ("page.js", "text/javascript", FRESH),
+    f"/{D3}": (D3, "text/javascript", FOR_A_YEAR),
+}
+CLIENT_TIMEOUT_S = 10
+SAFETY_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
 
 EPHEMERAL_KINDS = range(20_000, 30_000)
 METRIC_LINE = re.compile(r'^(\w+)\{\w+="([^"]*)"\} (\d+)$', re.MULTILINE)
-TCP_TABLES = (Path("/proc/net/tcp"), Path("/proc/net/tcp6"))
+PROC = Path("/proc")
+TCP_TABLES = (PROC / "net/tcp", PROC / "net/tcp6")
 TCP_ESTABLISHED = "01"
+LOOPBACK = ("0100007F:", "00000000000000000000000001000000:", "0000000000000000FFFF00000100007F:")
 HEX = 16
 RELAY_PROCESSES = ("strfry", "ephemeral_only.")  # as the kernel names them, cut to 15 characters
 CPU_TICKS_PER_S = os.sysconf("SC_CLK_TCK")
@@ -55,6 +72,11 @@ HISTORY = """SELECT at / :bucket * :bucket AS at, MAX(connections) AS connection
     AVG(refused) AS refused, AVG(cpu) AS cpu, AVG(memory) AS memory
     FROM samples WHERE at >= :since GROUP BY 1 ORDER BY 1"""
 LATEST = "SELECT * FROM samples ORDER BY at DESC LIMIT 1"
+# Each row is one minute's rate, so the rates add up to the count.
+TOTALS = """SELECT COALESCE(SUM(events), 0) AS events, COALESCE(SUM(refused), 0) AS refused
+    FROM samples WHERE at >= :since"""
+
+Rows = list[dict[str, float]]
 
 
 class Counters(NamedTuple):
@@ -91,10 +113,11 @@ def event_totals(metrics: str) -> tuple[int, int]:
 
 
 def open_connections(tcp_table: str) -> int:
-    """Count established connections to the relay's port in a /proc/net/tcp table."""
+    """Count established connections to the relay's port in a /proc/net/tcp table, but not the health check's own."""
     rows = [line.split() for line in tcp_table.splitlines()[1:]]
     return sum(
-        state == TCP_ESTABLISHED and int(local.rsplit(":", 1)[1], HEX) == RELAY_PORT for _, local, _, state, *_ in rows
+        state == TCP_ESTABLISHED and int(local.rsplit(":", 1)[1], HEX) == RELAY_PORT and not local.startswith(LOOPBACK)
+        for _, local, _, state, *_ in rows
     )
 
 
@@ -108,7 +131,7 @@ def process_usage(stat: str) -> tuple[float, float]:
 def relay_stat_files() -> list[str]:
     """Read /proc/<pid>/stat for strfry and its policy."""
     stats = []
-    for folder in Path("/proc").glob("[0-9]*"):
+    for folder in PROC.glob("[0-9]*"):
         try:
             stat = (folder / "stat").read_text()
         except (FileNotFoundError, ProcessLookupError):  # it ended while we were looking
@@ -133,6 +156,21 @@ def measure() -> tuple[Counters, int, float]:
     return counters, connections, sum(memory for _, memory in usage)
 
 
+def try_measure() -> tuple[Counters, int, float] | None:
+    """Read the relay, or return None if it is not answering."""
+    try:
+        return measure()
+    except OSError as error:
+        print(f"stats: no answer from the relay: {error}", flush=True)
+        return None
+
+
+def restarted_unseen(before: Counters, now: Counters) -> bool:
+    """Say whether the relay restarted while readings were missed, so its totals cover an unknown time."""
+    went_down = now.events < before.events or now.refused < before.refused or now.cpu_seconds < before.cpu_seconds
+    return went_down and now.at - before.at > LONGEST_STEP_SECONDS
+
+
 def make_sample(before: Counters, now: Counters, connections: int, memory: float) -> Sample:
     """Turn two readings of the totals into one row of history."""
     elapsed = now.at - before.at
@@ -154,14 +192,20 @@ def store(sample: Sample) -> None:
         database.execute("DELETE FROM samples WHERE at < ?", (sample.at - KEEP_SECONDS,))
 
 
-def history(hours: int) -> dict[str, list[dict[str, float]]]:
-    """Return the latest sample as taken, and those of the last hours merged to about CHART_POINTS rows."""
+def history(hours: int) -> dict[str, int | Rows]:
+    """Return the time, the latest sample as taken, and the last hours: added up, and merged to about CHART_POINTS."""
+    now = int(time.time())
+    since = now - hours * HOUR_S
     bucket = max(SAMPLE_SECONDS, hours * HOUR_S // CHART_POINTS)
     with closing(sqlite3.connect(DATABASE)) as database:
         database.row_factory = sqlite3.Row
         database.execute("PRAGMA temp_store = MEMORY")  # the container's disk is read-only
-        merged = database.execute(HISTORY, {"bucket": bucket, "since": int(time.time()) - hours * HOUR_S})
-        return {"latest": [dict(row) for row in database.execute(LATEST)], "merged": [dict(row) for row in merged]}
+        return {
+            "now": now,
+            "latest": [dict(row) for row in database.execute(LATEST)],
+            "totals": [dict(row) for row in database.execute(TOTALS, {"since": since})],
+            "merged": [dict(row) for row in database.execute(HISTORY, {"bucket": bucket, "since": since})],
+        }
 
 
 @lru_cache(maxsize=len(HOURS_OFFERED))
@@ -172,15 +216,17 @@ def history_page(hours: int, minute: int) -> bytes:  # noqa: ARG001  the minute 
 
 def collect_forever() -> None:
     """Sample until the process ends."""
-    before, _, _ = measure()
+    while (first := try_measure()) is None:  # the relay starts at the same moment as this
+        time.sleep(STARTUP_RETRY_SECONDS)
+    before = first[0]
     while True:
         time.sleep(SAMPLE_SECONDS)
-        try:
-            now, connections, memory = measure()
-        except OSError as error:  # the relay is restarting: leave a gap in the history
-            print(f"stats: no answer from the relay: {error}", flush=True)
+        reading = try_measure()
+        if reading is None:  # the relay is restarting: leave a gap in the history
             continue
-        store(make_sample(before, now, connections, memory))
+        now, connections, memory = reading
+        if not restarted_unseen(before, now):
+            store(make_sample(before, now, connections, memory))
         before = now
 
 
@@ -191,26 +237,30 @@ def hours_asked(query: str) -> int:
 
 
 class Handler(BaseHTTPRequestHandler):
-    """Serves the page, its script and the samples. Read-only."""
+    """Serves the page, its scripts and the samples. Read-only."""
+
+    timeout = CLIENT_TIMEOUT_S
 
     def do_GET(self) -> None:
         """Answer one request."""
         url = urlsplit(self.path)
         if url.path == "/samples.json":
             minute = int(time.time()) // SAMPLE_SECONDS
-            self.reply(history_page(hours_asked(url.query), minute), "application/json")
+            self.reply(history_page(hours_asked(url.query), minute), "application/json", FRESH)
         elif url.path in PAGES:
-            name, content_type = PAGES[url.path]
-            self.reply((PAGE_FOLDER / name).read_bytes(), f"{content_type}; charset=utf-8")
+            name, content_type, keep = PAGES[url.path]
+            self.reply((PAGE_FOLDER / name).read_bytes(), f"{content_type}; charset=utf-8", keep)
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
 
-    def reply(self, body: bytes, content_type: str) -> None:
+    def reply(self, body: bytes, content_type: str, keep: str) -> None:
         """Send a whole answer."""
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", keep)
+        for name, value in SAFETY_HEADERS.items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -222,6 +272,7 @@ def main() -> None:
     """Serve the page from a background thread while sampling; if sampling dies, so does the process."""
     with closing(sqlite3.connect(DATABASE)) as database, database:
         database.execute(SCHEMA)
+        database.execute("PRAGMA journal_mode = WAL")  # remembered in the file: readers and the writer don't wait
     server = ThreadingHTTPServer(("0.0.0.0", STATS_PORT), Handler)  # noqa: S104  compose publishes it on 127.0.0.1 only
     threading.Thread(target=server.serve_forever, daemon=True).start()
     collect_forever()

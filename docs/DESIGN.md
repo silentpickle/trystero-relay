@@ -48,14 +48,22 @@ strfry counts messages by itself, so `stats/` reads those totals once a minute a
 **Rejected:** Prometheus with Grafana, which would use more memory than the relay. strfry does not count connections,
 CPU or memory, so the helper runs in the relay's container and reads them from `/proc`; that needs no access to Docker.
 A connection is any open line to the relay, so the gate closes its own after each plain request. Otherwise the line left
-open by a health check, about 15 seconds in every 30, looks like a visitor. A fault in the helper does not stop the
+open by a health check, about 15 seconds in every 30, looks like a visitor. The container's own health check comes from
+loopback, which is not counted. A fault in the helper does not stop the
 relay, and it is started again. **Rejected:** a container of its own that shares the
 relay's network and processes. When the relay restarts, Docker tries that container too early, once, and leaves it down.
+
+If the relay restarts while readings are being missed, its new totals cover an unknown time, so the first reading after
+only marks where to count from. Totals on the page are added up from the minutes themselves, not from the chart's merged
+points, which may each stand for one minute or for hours.
 
 The page is public at `/stats/`, because it shows totals and nothing about visitors; restarting or changing the relay is
 done on the server. It shares the relay's CPU, so strangers must not be able to make it work hard: it offers four time
 ranges, works each out once a minute at most, and the gate lets four requests through at a time and 60 per visitor in
 ten seconds.
+
+D3 is served from here rather than from a CDN, so nobody else learns who reads the page, and it works over
+`scripts/stats.sh` without the internet.
 
 strfry also serves its raw totals at `/metrics` on the relay's own port. The gate hides that address from outside.
 

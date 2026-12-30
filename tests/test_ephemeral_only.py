@@ -35,6 +35,17 @@ def test_stored_kind_refused(kind: int) -> None:
     assert answer["msg"].startswith("blocked: ")
 
 
+def test_unknown_type_skipped() -> None:
+    lines = json.dumps({"type": "later"}) + "\n" + json.dumps({"type": "new", "event": {"id": "a", "kind": 1}}) + "\n"
+    done = subprocess.run([sys.executable, PLUGIN], input=lines, capture_output=True, text=True, check=True)
+    assert [json.loads(line)["id"] for line in done.stdout.splitlines()] == ["a"]
+    assert "later" in done.stderr
+
+
+def test_named_for_stats() -> None:
+    assert PLUGIN.read_text().startswith("#!/usr/bin/python3\n")
+
+
 def test_one_answer_per_line() -> None:
     assert [answer["action"] for answer in answers(FIRST_EPHEMERAL, TEXT_NOTE, LAST_EPHEMERAL)] == [
         "accept",

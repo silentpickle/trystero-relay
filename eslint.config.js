@@ -5,7 +5,7 @@ const MAX_COMPLEXITY = 15;
 const MAX_DEPTH = 2;
 
 export default tseslint.config(
-  { ignores: [".venv"] },
+  { ignores: [".venv", "stats/vendor"] },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   ...tseslint.configs.stylisticTypeChecked,

@@ -47,7 +47,9 @@ address is worth keeping quiet.
 strfry counts messages by itself, so `stats/` reads those totals once a minute and keeps the differences in SQLite.
 **Rejected:** Prometheus with Grafana, which would use more memory than the relay. strfry does not count connections,
 CPU or memory, so the helper runs in the relay's container and reads them from `/proc`; that needs no access to Docker.
-A fault in it does not stop the relay, and it is started again. **Rejected:** a container of its own that shares the
+A connection is any open line to the relay, so the gate closes its own after each plain request. Otherwise the line left
+open by a health check, about 15 seconds in every 30, looks like a visitor. A fault in the helper does not stop the
+relay, and it is started again. **Rejected:** a container of its own that shares the
 relay's network and processes. When the relay restarts, Docker tries that container too early, once, and leaves it down.
 
 The page is public at `/stats/`, because it shows totals and nothing about visitors; restarting or changing the relay is

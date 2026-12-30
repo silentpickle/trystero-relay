@@ -25,6 +25,16 @@ The gate slows and does not refuse, because one address is often a household, a 
 message would make Trystero leave the relay alone for a minute or more. It does not stop a flood from many addresses;
 that is left to Cloudflare.
 
+There are two limits per visitor. 300 KB/s over ten seconds lets a crowd behind one address arrive together. 100 KB/s
+over a minute is what decides how much of the database one visitor can fill (see [Nothing on disk](#nothing-on-disk)).
+**Rejected:** one limit for everybody together, because a single flood would then slow every visitor.
+
+An address in a header is believed only where a proxy is known to write it. The gate listens on two ports. Only
+containers beside it reach 7777, where the tunnel comes in, and there Cloudflare's `cf-connecting-ip` counts. Everything
+from the machine itself comes in at 7780, where no header counts until `REAL_IP_HEADER` names one. Before, the gate
+believed `cf-connecting-ip` from anybody, and Caddy and nginx pass that header on, so behind them a visitor could be
+somebody new with every request and never meet a limit. The gate tells strfry the address it settled on in `x-visitor`.
+
 ## Slow clocks
 
 Trystero stamps events with the device's clock. strfry refuses ephemeral events older than 60 seconds by default, so a
@@ -35,6 +45,13 @@ other peer's subscription also filters by time (dmotz/trystero issue 219).
 
 Events expire within minutes, so compose keeps the database in memory and the rest of the container is read-only. A
 restart loses nothing that matters: Trystero reconnects and announces again.
+
+The 256 MB must not fill. strfry then refuses every message, and at its next cleanup, which cannot be saved either, it
+aborts and starts again empty (tried on 2026-12-29). So events are kept for 6 minutes, just past the 5 that a slow clock
+may need, and the gate holds a visitor to 100 KB/s. One visitor fills at most about 50 MB, counting strfry's indexes.
+**Rejected:** `dbParams.mapsize` below 256 MB. It was tried too, and strfry aborts in the same cleanup, only sooner.
+**Rejected:** a smaller `maxEventSize`. It limits each message but not the total, and a refused handshake makes Trystero
+leave the relay alone.
 
 ## Two settings files
 

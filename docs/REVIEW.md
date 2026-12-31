@@ -1,5 +1,18 @@
 # Codebase Review & Recommendations — `trystero-relay`
 
+## Outcome (2026-12-29)
+
+Implemented, except these, which did not hold up when tried:
+
+- **`dbParams.mapsize` (3.1)**: strfry aborts at its next cleanup with a full map just as it does with a full disk. There
+  is no `SIGBUS` either way. Shorter retention and a lower sustained limit per visitor keep it from filling instead. See
+  [Nothing on disk](DESIGN.md#nothing-on-disk).
+- **`maxEventSize = 16384` (3.2)**: limits each message, not the total, and a refused handshake makes Trystero leave.
+- **`normalize-uri` (4.2)**: experimental in HAProxy 3.2, and there is nothing to fix: `//metrics` returns strfry's
+  landing page, not its totals.
+
+The text below is the review as written; its line numbers refer to the code before these changes.
+
 ## Executive Summary
 
 `trystero-relay` is an unusually disciplined, cohesive, and well-documented project. In roughly 900 lines of application, configuration, script, and test code, it delivers a hardened, zero-disk-state Nostr ephemeral signaling relay for WebRTC introductions, protected by per-visitor bandwidth shaping and paired with a lightweight `/proc` + SQLite telemetry page and real-WebRTC end-to-end self-tests across Trystero `0.26` and `0.27`.

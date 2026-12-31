@@ -2,6 +2,8 @@
 
 /** @typedef {{at: number, connections: number, events: number, refused: number, cpu: number, memory: number}} Row */
 /** @typedef {Exclude<keyof Row, "at">} Measure */
+/** @typedef {{events: number, refused: number}} Totals */
+/** @typedef {{now: number, latest: Row[], totals: [Totals], merged: Row[]}} Answer */
 
 const SIZE = { width: 520, height: 220 };
 const MARGIN = { top: 12, right: 16, bottom: 28, left: 48 };
@@ -10,7 +12,9 @@ const PX_PER_DATE = 100;
 const VALUE_TICKS = 4;
 const REFRESH_MS = 60_000;
 const MS_PER_S = 1000;
-const MINUTES_PER_HOUR = 60;
+/** Readings come once a minute. After three without one, the last is not "now". */
+const STALE_S = 180;
+const UNKNOWN = "—";
 /** A hole this many times wider than usual is time the relay was not being watched. */
 const GAP_FACTOR = 2.5;
 const MIDDLE = 0.5;
@@ -76,6 +80,7 @@ function lineChart(rows, measure, title) {
     .attr("fill", "none")
     .attr("stroke", "var(--line)")
     .attr("stroke-width", LINE_WIDTH)
+    .attr("stroke-linecap", "round") // a reading with none beside it is a dot, not nothing
     .attr("d", line(points));
   svg
     .append("g")
@@ -90,28 +95,23 @@ function lineChart(rows, measure, title) {
   return svg.node() ?? "";
 }
 
-/** @param {Row} last @param {Row[]} rows @param {number} hours @returns {[string, string][]} */
-function tiles(last, rows, hours) {
-  /** @param {Measure} measure */
-  const total = (measure) =>
-    whole((d3.mean(rows, (row) => row[measure]) ?? 0) * minutesCovered(rows, hours));
-  return [
-    ["Connected now", whole(last.connections)],
-    ["Most at once", whole(d3.max(rows, (row) => row.connections) ?? 0)],
-    ["Handshake messages", total("events")],
-    ["Refused", total("refused")],
-    ["CPU now", `${tenths(last.cpu)}%`],
-    ["Memory now", `${whole(last.memory)} MB`],
-  ];
-}
+/** @param {Row} last @param {Answer} answer @returns {boolean} */
+const isStale = (last, answer) => answer.now - last.at > STALE_S;
 
-/** Minutes the rows stand for: each covers one step, and steps are even apart from gaps.
- * @param {Row[]} rows @param {number} hours */
-function minutesCovered(rows, hours) {
-  const step =
-    d3.quantile(d3.pairs(rows, (a, b) => b.at - a.at).sort(d3.ascending), MIDDLE) ??
-    MINUTES_PER_HOUR;
-  return Math.min((rows.length * step) / MINUTES_PER_HOUR, hours * MINUTES_PER_HOUR);
+/** @param {Row} last @param {Answer} answer @returns {[string, string][]} */
+function tiles(last, answer) {
+  const { merged: rows, totals } = answer;
+  const [total] = totals;
+  /** @param {string} value */
+  const ifFresh = (value) => (isStale(last, answer) ? UNKNOWN : value);
+  return [
+    ["Connected now", ifFresh(whole(last.connections))],
+    ["Most at once", whole(d3.max(rows, (row) => row.connections) ?? 0)],
+    ["Handshake messages", whole(total.events)],
+    ["Refused", whole(total.refused)],
+    ["CPU now", ifFresh(`${tenths(last.cpu)}%`)],
+    ["Memory now", ifFresh(`${whole(last.memory)} MB`)],
+  ];
 }
 
 /** @template {keyof HTMLElementTagNameMap} T @param {T} tag @param {(string | Node)[]} children */
@@ -134,19 +134,20 @@ const say = (text) => {
 };
 
 async function refresh() {
-  const hours = Number(/** @type {HTMLSelectElement} */ (byId("hours")).value);
-  const response = await fetch(`samples.json?hours=${String(hours)}`);
+  const hours = /** @type {HTMLSelectElement} */ (byId("hours")).value;
+  const response = await fetch(`samples.json?hours=${hours}`);
   /** @type {unknown} */
-  const answer = await response.json();
-  const { latest, merged } = /** @type {{latest: Row[], merged: Row[]}} */ (answer);
-  const last = latest[0];
+  const body = await response.json();
+  const answer = /** @type {Answer} */ (body);
+  const last = answer.latest[0];
   if (last === undefined) {
     say("Nothing recorded yet. The first reading comes a minute after a start.");
     return;
   }
-  say(`Last reading ${new Date(last.at * MS_PER_S).toLocaleString()}`);
+  const when = new Date(last.at * MS_PER_S).toLocaleString();
+  say(isStale(last, answer) ? `No readings since ${when}` : `Last reading ${when}`);
   byId("tiles").replaceChildren(
-    ...tiles(last, merged, hours).map(([name, value]) =>
+    ...tiles(last, answer).map(([name, value]) =>
       element("div", element("dt", name), element("dd", value)),
     ),
   );
@@ -156,7 +157,7 @@ async function refresh() {
         "section",
         element("h2", title),
         element("p", note),
-        lineChart(merged, measure, title),
+        lineChart(answer.merged, measure, title),
       ),
     ),
   );

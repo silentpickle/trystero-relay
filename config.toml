@@ -8,6 +8,7 @@ folder = "/srv/trystero"              # where the project lives on that machine
 relay_port = 7777                     # both answer on the machine's own 127.0.0.1 only
 stats_port = 7778
 hostname = "relay.footgun.games"      # the public address, through Cloudflare
+real_ip_header = ""                   # the header your own proxy puts the visitor's address in; the tunnel needs none
 neighbour_health = ""                 # an address on the machine that must still answer after a deploy; empty: none
 
 [secrets]

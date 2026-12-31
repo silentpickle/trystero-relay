@@ -12,25 +12,28 @@ source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 HOST="$(setting deploy host)"
 FOLDER="$(setting deploy folder)"
 NAME="$(setting deploy hostname)"
-readonly HOST FOLDER NAME
+CLOUDFLARED="$(sed -n 's/^ *image: \(cloudflare\/cloudflared:.*\)/\1/p' "${PROJECT}/compose.yml")"
+readonly HOST FOLDER NAME CLOUDFLARED
+[[ -n "${CLOUDFLARED}" ]] || { echo "open_tunnel: compose.yml names no cloudflared image" >&2; exit 1; }
 
 case "${1:-}" in
 login)
-  ssh "${HOST}" bash -s <<'REMOTE'
+  ssh "${HOST}" bash -s -- "${CLOUDFLARED@Q}" <<'REMOTE'
 set -euo pipefail
 sudo docker rm -f trystero-login >/dev/null 2>&1 || true
 sudo install -d -m 700 -o 65532 -g 65532 /root/trystero-login
 sudo docker run -d --name trystero-login -v /root/trystero-login:/home/nonroot/.cloudflared \
-  cloudflare/cloudflared:latest tunnel --no-autoupdate login >/dev/null
+  "$1" tunnel --no-autoupdate login >/dev/null
 until sudo docker logs trystero-login 2>&1 | grep -o 'https://dash.cloudflare.com/.*'; do sleep 1; done
 REMOTE
   ;;
 finish)
-  ssh "${HOST}" bash -s -- "${FOLDER}" "${NAME}" <<'REMOTE'
+  ssh "${HOST}" bash -s -- "${FOLDER@Q}" "${NAME@Q}" "${CLOUDFLARED@Q}" <<'REMOTE'
 set -euo pipefail
 sudo test -f /root/trystero-login/cert.pem || { echo "open_tunnel: not approved yet" >&2; exit 1; }
+readonly image="$3"
 cloudflared() {
-  sudo docker run --rm -v /root/trystero-login:/home/nonroot/.cloudflared cloudflare/cloudflared:latest tunnel "$@"
+  sudo docker run --rm -v /root/trystero-login:/home/nonroot/.cloudflared "${image}" tunnel "$@"
 }
 trap 'sudo docker rm -f trystero-login >/dev/null 2>&1; sudo rm -rf /root/trystero-login' EXIT
 cloudflared create trystero-relay

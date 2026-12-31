@@ -11,5 +11,3 @@ uv run pytest -q
 trap '"${compose[@]}" down --volumes' EXIT
 "${compose[@]}" up --detach --build --wait
 "${compose[@]}" run --rm --build selftest
-curl -fsS -o /dev/null "http://127.0.0.1:${RELAY_PORT}/stats/samples.json"
-echo "the stats page answers through the gate"

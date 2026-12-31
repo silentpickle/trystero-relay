@@ -1,1 +1,4 @@
-{ "entry": ["e2e/peer.ts", "e2e/peer-026.ts", "stats/page.js"] }
+{
+  "ignore": ["stats/vendor/**"],
+  "entry": ["e2e/peer.ts", "e2e/peer-026.ts", "stats/page.js"]
+}

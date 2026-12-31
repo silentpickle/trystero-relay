@@ -10,6 +10,7 @@ x-hardened: &hardened
   security_opt: ["no-new-privileges:true"]
   read_only: true
   cpu_shares: 256 # Docker's default is 1024
+  ulimits: { nofile: { soft: 65536, hard: 65536 } } # strfry and HAProxy will not start with fewer
   logging:
     driver: json-file
     options: { max-size: "10m", max-file: "3" }
@@ -22,7 +23,10 @@ services:
     depends_on:
       relay: { condition: service_healthy }
     ports:
-      - "127.0.0.1:${RELAY_PORT:-7777}:7777"
+      - "127.0.0.1:${RELAY_PORT:-7777}:7780"
+    environment:
+      # The header in which your own proxy on this machine puts the visitor's address. The tunnel needs none.
+      REAL_IP_HEADER: ${REAL_IP_HEADER:-}
     volumes:
       - ./gate/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     healthcheck:
@@ -55,7 +59,8 @@ services:
   # Off until secrets.env holds TUNNEL_TOKEN; scripts/deploy.sh turns it on.
   tunnel:
     <<: *hardened
-    image: cloudflare/cloudflared:latest
+    # scripts/open_tunnel.sh uses the same one.
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
     profiles: [public]
     depends_on: [gate]
     command: ["tunnel", "--no-autoupdate", "run"]

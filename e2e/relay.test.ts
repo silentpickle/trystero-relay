@@ -19,6 +19,8 @@ const EPHEMERAL = 20_000;
 const NOT_FOUND = 404;
 /** A device clock this slow is refused by strfry's defaults and accepted here. */
 const SLOW_CLOCK_S = 120;
+/** Past rejectEphemeralEventsOlderThanSeconds in strfry.conf. */
+const TOO_OLD_S = 330;
 
 // Nothing below can pass without an answer here, so say so at once.
 await fetch(RELAY_PAGE, { signal: AbortSignal.timeout(ANSWER_MS) }).catch((cause: unknown) => {
@@ -32,10 +34,12 @@ async function firstHeard(t: TestContext, script: string, room: string, greeting
     stdio: ["ignore", "pipe", "inherit"],
   });
   t.after(() => peer.kill());
-  const [line] = (await once(createInterface(peer.stdout), "line", { signal: t.signal })) as [
-    string,
-  ];
-  return line;
+  const line = once(createInterface(peer.stdout), "line", { signal: t.signal });
+  const died = once(peer, "exit", { signal: t.signal }).then(([code]) => {
+    throw new Error(`${script} stopped before it heard anything (exit code ${String(code)})`);
+  });
+  const [heard] = (await Promise.race([line, died])) as [string];
+  return heard;
 }
 
 for (const script of ["peer.ts", "peer-026.ts"]) {
@@ -91,10 +95,32 @@ test("a device with a slow clock is accepted", { timeout: TIMEOUT_MS }, async (t
   assert.deepEqual(await publish(t, EPHEMERAL, SLOW_CLOCK_S), [true, ""]);
 });
 
+test("an old event is refused", { timeout: TIMEOUT_MS }, async (t) => {
+  const [accepted, reason] = await publish(t, EPHEMERAL, TOO_OLD_S);
+  assert.equal(accepted, false);
+  assert.match(reason, /^invalid: /);
+});
+
 test("a stored post is refused", { timeout: TIMEOUT_MS }, async (t) => {
   const [accepted, reason] = await publish(t, TEXT_NOTE);
   assert.equal(accepted, false);
   assert.match(reason, /^blocked: /);
+});
+
+test("the relay describes itself", async () => {
+  const response = await fetch(RELAY_PAGE, { headers: { Accept: "application/nostr+json" } });
+  const { name } = (await response.json()) as { name: string };
+  assert.equal(name, "Trystero relay");
+});
+
+test("the stats answer through the gate", async () => {
+  const response = await fetch(new URL("/stats/samples.json", RELAY_PAGE));
+  assert.deepEqual(Object.keys((await response.json()) as object).sort(), [
+    "latest",
+    "merged",
+    "now",
+    "totals",
+  ]);
 });
 
 test("the raw totals are not public", async () => {

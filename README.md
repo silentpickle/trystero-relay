@@ -9,7 +9,7 @@ a word and a sealed letter. They stand in the dark and say the word, quietly, un
 they trade letters, and they leave together by a door that was not there when they came in, and whatever they say to one
 another after that is none of the room's business.
 
-The room does not read the letters. In ten minutes it has forgotten that there were any.
+The room does not read the letters. In six minutes it has forgotten that there were any.
 
 You can keep a room like this yourself. You will need a computer that stays awake, and Docker, which is a kind of box
 for putting things in so that they don't get out.
@@ -27,8 +27,8 @@ to do it. They belong to volunteers, who are kind, and whose machines are
 This is a relay that does introductions and nothing else. Three of them live here:
 
 - **The doorkeeper** is [HAProxy](https://www.haproxy.org/), in [`gate/`](gate/haproxy.cfg). It lets anybody in, but not
-  all at once: 200 connections and 300 KB a second for each visitor. Two people meeting need about 22 KB. It slows the
-  greedy down instead of turning them away, because the greedy are often just a school.
+  all at once: 200 connections for each visitor, and 300 KB a second, or 100 if it goes on for more than a few seconds.
+  Two people meeting need about 22 KB. It slows the greedy down instead of turning them away, because the greedy are often just a school.
 - **The room** is [strfry](https://github.com/hoytech/strfry). A [few lines of Python](policy/ephemeral_only.py) at its
   elbow refuse every message that asks to be kept.
 - **The clerk** sits in the corner, in [`stats/`](stats/relay_stats.py). Once a minute the clerk writes down how many
@@ -51,9 +51,12 @@ Browsers will only knock on a `wss://` door, so something has to stand in front 
 
 - **A Cloudflare Tunnel.** Give it a public hostname that leads to `http://gate:7777`, put `TUNNEL_TOKEN=...` in a file
   called `secrets.env`, and run `docker compose --profile public up -d --build`.
-- **Caddy, or whatever you already keep,** on the same machine, pointed at `127.0.0.1:7777`. Then change
-  `cf-connecting-ip` to `x-forwarded-for` in `gate/haproxy.cfg` and `strfry.conf`. If you forget, the doorkeeper will
-  think that everyone in the world is the same person, and will be short with them.
+- **Caddy, or whatever you already keep,** on the same machine, pointed at `127.0.0.1:7777`. Then tell the
+  doorkeeper which header your proxy writes the visitor's address in: start it with
+  `REAL_IP_HEADER=x-forwarded-for docker compose up -d --build`, or set `real_ip_header` in `config.toml` if you use
+  the scripts below. If you forget, the doorkeeper will think that everyone in the world is the same person, and will be
+  short with them. Name only a header that your proxy always writes itself. A visitor can write the others, and say they
+  are anybody.
 
 ## Telling people where it is
 
@@ -143,7 +146,7 @@ host = "you@your-server"
 | `scripts/test.sh`               | Every test, on a relay of its own that is gone afterwards                   |
 
 The scripts want [uv](https://docs.astral.sh/uv/) and, for `check.sh`, Node 26 and
-[ShellCheck](https://www.shellcheck.net/).
+[ShellCheck](https://www.shellcheck.net/). It fetches the Node packages itself the first time.
 
 Why each thing is the way it is, told plainly, with the mistakes left in: [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -187,4 +190,5 @@ People have been building these for as long as there have been strangers. If thi
 ## License
 
 [MIT](LICENSE), for everything here. strfry is [GPL-3.0](https://github.com/hoytech/strfry/blob/master/LICENSE), and the
-image you build has strfry in it, so if you give that image to somebody else, strfry's terms go with it.
+image you build has strfry in it, so if you give that image to somebody else, strfry's terms go with it. The copy of D3 in
+[`stats/vendor/`](stats/vendor/) is under [its own license](stats/vendor/LICENSE-d3).

@@ -53,7 +53,8 @@ mypy_path = "stats"
 
 [tool.vulture]
 paths = ["policy", "scripts", "stats", "tests"]
-ignore_names = ["do_GET", "log_request", "row_factory", "code", "size"] # called or read by the standard library
+ignore_names = ["do_GET", "log_request", "row_factory", "code", "size", "timeout"] # called or read by the standard library
+ignore_decorators = ["@pytest.fixture"] # pytest finds them by name
 min_confidence = 60
 
 [dependency-groups]
